@@ -1,14 +1,21 @@
-robot: "go2"  # Robot name, "go2", "b2", "b2w", "h1", "go2w", "g1"
-robot_scene: "scene.xml" # Robot scene, /unitree_robots/[robot]/scene.xml 
+robot: "g1"
+robot_scene: "scene_29dof.xml"
 
-domain_id: 1  # Domain id
-interface: "lo" # Interface 
+domain_id: 0  # Domain id
+interface: "lo" # Interface (使用本地回环进行sim2sim)
 
-use_joystick: 0 # Simulate Unitree WirelessController using a gamepad
-joystick_type: "xbox" # support "xbox" and "switch" gamepad layout
-joystick_device: "/dev/input/js0" # Device path
-joystick_bits: 16 # Some game controllers may only have 8-bit accuracy
+use_joystick: 1  # 启用手柄控制
+joystick_type: "xbox"
+joystick_device: "/dev/input/js0"
+joystick_bits: 16
 
 print_scene_information: 1 # Print link, joint and sensors information of robot
 
-enable_elastic_band: 0 # Virtual spring band, used for lifting h1
+enable_elastic_band: 1 # Virtual spring band, used for lifting h1 (按键: 7上升, 8下降, 9开关)
+
+# Auto-lower settings for sim2sim (自动放下机器人)
+auto_lower_band: 0        # 禁用：改为手动在MuJoCo窗口按键盘8下放，官方流程
+auto_lower_delay: 5.0     # 延迟5s(等move_to_default_pos 2s完成+余量)
+auto_lower_speed: 0.3     # 放下速度 (米/秒)
+auto_lower_target: 1.9    # 目标弹簧长度
+auto_disable_delay: 2.0   # 到达目标后 2s 彻底禁用弹性带

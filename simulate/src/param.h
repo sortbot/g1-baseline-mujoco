@@ -26,6 +26,13 @@ inline struct SimulationConfig
     int enable_elastic_band;
     int band_attached_link = 0;
 
+    // Auto-lower settings for sim2sim
+    int auto_lower_band = 0;           // 1 = auto lower robot to ground
+    double auto_lower_delay = 2.0;     // seconds before starting to lower
+    double auto_lower_speed = 0.5;     // meters per second lowering speed
+    double auto_lower_target = 1.8;    // target length (robot height + margin)
+    double auto_disable_delay = 1.0;   // seconds after reaching target to disable band
+
     void load_from_yaml(const std::string &filename)
     {
         auto cfg = YAML::LoadFile(filename);
@@ -41,6 +48,12 @@ inline struct SimulationConfig
             joystick_bits = cfg["joystick_bits"].as<int>();
             print_scene_information = cfg["print_scene_information"].as<int>();
             enable_elastic_band = cfg["enable_elastic_band"].as<int>();
+            // Optional auto-lower settings (default values already set)
+            if (cfg["auto_lower_band"]) auto_lower_band = cfg["auto_lower_band"].as<int>();
+            if (cfg["auto_lower_delay"]) auto_lower_delay = cfg["auto_lower_delay"].as<double>();
+            if (cfg["auto_lower_speed"]) auto_lower_speed = cfg["auto_lower_speed"].as<double>();
+            if (cfg["auto_lower_target"]) auto_lower_target = cfg["auto_lower_target"].as<double>();
+            if (cfg["auto_disable_delay"]) auto_disable_delay = cfg["auto_disable_delay"].as<double>();
         }
         catch(const std::exception& e)
         {

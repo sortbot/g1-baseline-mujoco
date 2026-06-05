@@ -62,6 +62,7 @@ public:
     delta_x[1] = point_[1] - x[1];
     delta_x[2] = point_[2] - x[2];
     double distance = sqrt(delta_x[0] * delta_x[0] + delta_x[1] * delta_x[1] + delta_x[2] * delta_x[2]);
+    distance_ = distance;
 
     std::vector<double> direction = {0.0, 0.0, 0.0};
     direction[0] = delta_x[0] / distance;
@@ -73,6 +74,7 @@ public:
     f_[0] = (stiffness_ * (distance - length_) - damping_ * v) * direction[0];
     f_[1] = (stiffness_ * (distance - length_) - damping_ * v) * direction[1];
     f_[2] = (stiffness_ * (distance - length_) - damping_ * v) * direction[2];
+    force_norm_ = sqrt(f_[0] * f_[0] + f_[1] * f_[1] + f_[2] * f_[2]);
   }
 
 
@@ -80,6 +82,9 @@ public:
   double damping_ = 100;
   std::vector<double> point_ = {0, 0, 3};
   double length_ = 0.0;
+  double distance_ = 0.0;
+  double force_norm_ = 0.0;
+  bool release_requested_ = false;
   bool enable_ = true;
   std::vector<double> f_ = {0, 0, 0};
 };
@@ -331,6 +336,10 @@ namespace
     std::chrono::time_point<mj::Simulate::Clock> syncCPU;
     mjtNum syncSim = 0;
 
+    // auto_lower_band state
+    bool al_triggered = false, al_started = false, al_done = false;
+    double al_trigger_time = 0.0, al_reach_time = 0.0;
+
     // ChannelFactory::Instance()->Init(0);
     // UnitreeDds ud(d);
 
@@ -489,16 +498,71 @@ namespace
                 // elastic band on base link
                 if (param::config.enable_elastic_band == 1)
                 {
+                  for (int k = 0; k < 6; ++k)
+                    d->xfrc_applied[param::config.band_attached_link + k] = 0.0;
+
+                  // auto_lower_band: 电机首次非零 → 延迟 → 逐步拉长 length_ → 禁用
+                  if (param::config.auto_lower_band == 1 && !al_done) {
+                    if (!al_triggered) {
+                      double ctrl_sum = 0;
+                      for (int i = 0; i < m->nu; ++i) ctrl_sum += std::abs(d->ctrl[i]);
+                      if (ctrl_sum > 0.1) {
+                        al_triggered = true;
+                        al_trigger_time = d->time;
+                        std::cout << "[AutoLower] Motors active (t=" << d->time
+                                  << "), lowering in " << param::config.auto_lower_delay << "s\n";
+                      }
+                    }
+                    if (al_triggered && !al_started &&
+                        (d->time - al_trigger_time) >= param::config.auto_lower_delay) {
+                      al_started = true;
+                      std::cout << "[AutoLower] Lowering band (t=" << d->time << ")...\n";
+                    }
+                    if (al_started) {
+                      if (elastic_band.length_ < param::config.auto_lower_target) {
+                        elastic_band.length_ += param::config.auto_lower_speed * m->opt.timestep;
+                        if (elastic_band.length_ >= param::config.auto_lower_target) {
+                          elastic_band.length_ = param::config.auto_lower_target;
+                          al_reach_time = d->time;
+                          std::cout << "[AutoLower] Target " << param::config.auto_lower_target
+                                    << "m reached (t=" << d->time << "), disabling in "
+                                    << param::config.auto_disable_delay << "s\n";
+                        }
+                      } else if ((d->time - al_reach_time) >= param::config.auto_disable_delay) {
+                        elastic_band.enable_ = false;
+                        al_done = true;
+                        std::cout << "[AutoLower] Band disabled at t=" << d->time << "\n";
+                      }
+                    }
+                  }
+
                   if (elastic_band.enable_)
                   {
                     std::vector<double> x = {d->qpos[0], d->qpos[1], d->qpos[2]};
                     std::vector<double> dx = {d->qvel[0], d->qvel[1], d->qvel[2]};
 
+                    if (elastic_band.release_requested_)
+                      elastic_band.length_ += param::config.auto_lower_speed * m->opt.timestep;
+
                     elastic_band.Advance(x, dx);
 
-                    d->xfrc_applied[param::config.band_attached_link] = elastic_band.f_[0];
-                    d->xfrc_applied[param::config.band_attached_link + 1] = elastic_band.f_[1];
-                    d->xfrc_applied[param::config.band_attached_link + 2] = elastic_band.f_[2];
+                    if (elastic_band.release_requested_ &&
+                        (elastic_band.length_ >= elastic_band.distance_ || elastic_band.force_norm_ < 15.0))
+                    {
+                      elastic_band.enable_ = false;
+                      elastic_band.release_requested_ = false;
+                      elastic_band.f_ = {0, 0, 0};
+                      std::cout << "[ElasticBand] soft release done"
+                                << " length=" << elastic_band.length_
+                                << " distance=" << elastic_band.distance_
+                                << " force=" << elastic_band.force_norm_ << "N\n";
+                    }
+                    else
+                    {
+                      d->xfrc_applied[param::config.band_attached_link] = elastic_band.f_[0];
+                      d->xfrc_applied[param::config.band_attached_link + 1] = elastic_band.f_[1];
+                      d->xfrc_applied[param::config.band_attached_link + 2] = elastic_band.f_[2];
+                    }
                   }
                 }
 
@@ -548,6 +612,15 @@ void PhysicsThread(mj::Simulate *sim, const char *filename)
     if (d)
     {
       sim->Load(m, d, filename);
+
+      // Initialize from "stand" keyframe if available (avoids inverted startup)
+      if (m->nkey > 0) {
+        int key_id = mj_name2id(m, mjOBJ_KEY, "stand");
+        if (key_id < 0) key_id = 0;  // fallback to first keyframe
+        mj_resetDataKeyframe(m, d, key_id);
+        std::cout << "[INIT] Reset to keyframe " << key_id << "\n";
+      }
+
       mj_forward(m, d);
 
       // allocate ctrlnoise
@@ -588,9 +661,9 @@ void *UnitreeSdk2BridgeThread(void *arg)
 
 
   int body_id = mj_name2id(m, mjOBJ_BODY, "torso_link");
-  if (body_id < 0) {
-    body_id = mj_name2id(m, mjOBJ_BODY, "base_link");
-  }
+  if (body_id < 0) body_id = mj_name2id(m, mjOBJ_BODY, "base_link");
+  if (body_id < 0) body_id = mj_name2id(m, mjOBJ_BODY, "pelvis");  // G1 root body
+  if (body_id < 0) body_id = 1;  // fallback: first non-world body
   param::config.band_attached_link = 6 * body_id;
   
   std::unique_ptr<UnitreeSDK2BridgeBase> interface = nullptr;
@@ -624,11 +697,28 @@ void user_key_cb(GLFWwindow* window, int key, int scancode, int act, int mods) {
   {
     if(param::config.enable_elastic_band == 1) {
       if (key==GLFW_KEY_9) {
-        elastic_band.enable_ = !elastic_band.enable_;
+        if (elastic_band.enable_) {
+          elastic_band.release_requested_ = true;
+          std::cout << "[ElasticBand] soft release requested"
+                    << " length=" << elastic_band.length_
+                    << " distance=" << elastic_band.distance_
+                    << " force=" << elastic_band.force_norm_ << "N\n";
+        } else {
+          elastic_band.enable_ = true;
+          elastic_band.release_requested_ = false;
+          std::cout << "[ElasticBand] enabled"
+                    << " length=" << elastic_band.length_ << "\n";
+        }
       } else if (key==GLFW_KEY_7 || key==GLFW_KEY_UP) {
         elastic_band.length_ -= 0.1;
+        elastic_band.release_requested_ = false;
+        std::cout << "[ElasticBand] length=" << elastic_band.length_
+                  << " force=" << elastic_band.force_norm_ << "N\n";
       } else if (key==GLFW_KEY_8 || key==GLFW_KEY_DOWN) {
         elastic_band.length_ += 0.1;
+        elastic_band.release_requested_ = false;
+        std::cout << "[ElasticBand] length=" << elastic_band.length_
+                  << " force=" << elastic_band.force_norm_ << "N\n";
       }
     }
     if(key==GLFW_KEY_BACKSPACE) {

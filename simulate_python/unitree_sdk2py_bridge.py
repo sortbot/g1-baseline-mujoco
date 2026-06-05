@@ -178,12 +178,12 @@ class UnitreeSdk2Bridge:
                             for key in [
                                 0,
                                 0,
-                                int(self.joystick.get_axis(self.axis_id["LT"]) > 0),
-                                int(self.joystick.get_axis(self.axis_id["RT"]) > 0),
-                                int(self.joystick.get_button(self.button_id["SELECT"])),
-                                int(self.joystick.get_button(self.button_id["START"])),
-                                int(self.joystick.get_button(self.button_id["LB"])),
-                                int(self.joystick.get_button(self.button_id["RB"])),
+                                int(self._safe_get_axis(self.axis_id.get("LT"), 0.0) > 0),
+                                int(self._safe_get_axis(self.axis_id.get("RT"), 0.0) > 0),
+                                int(self._safe_get_button(self.button_id.get("SELECT"), 0)),
+                                int(self._safe_get_button(self.button_id.get("START"), 0)),
+                                int(self._safe_get_button(self.button_id.get("LB"), 0)),
+                                int(self._safe_get_button(self.button_id.get("RB"), 0)),
                             ]
                         ]
                     ),
@@ -194,14 +194,14 @@ class UnitreeSdk2Bridge:
                         [
                             f"{key}"
                             for key in [
-                                int(self.joystick.get_hat(0)[0] < 0),  # left
-                                int(self.joystick.get_hat(0)[1] < 0),  # down
-                                int(self.joystick.get_hat(0)[0] > 0), # right
-                                int(self.joystick.get_hat(0)[1] > 0),    # up
-                                int(self.joystick.get_button(self.button_id["Y"])),     # Y
-                                int(self.joystick.get_button(self.button_id["X"])),     # X
-                                int(self.joystick.get_button(self.button_id["B"])),     # B
-                                int(self.joystick.get_button(self.button_id["A"])),     # A
+                                int(self._safe_get_hat(0, (0,0))[0] < 0),  # left
+                                int(self._safe_get_hat(0, (0,0))[1] < 0),  # down
+                                int(self._safe_get_hat(0, (0,0))[0] > 0), # right
+                                int(self._safe_get_hat(0, (0,0))[1] > 0),    # up
+                                int(self._safe_get_button(self.button_id.get("Y"), 0)),     # Y
+                                int(self._safe_get_button(self.button_id.get("X"), 0)),     # X
+                                int(self._safe_get_button(self.button_id.get("B"), 0)),     # B
+                                int(self._safe_get_button(self.button_id.get("A"), 0)),     # A
                             ]
                         ]
                     ),
@@ -264,21 +264,21 @@ class UnitreeSdk2Bridge:
                 self.button_id["SELECT"]
             )
             key_state[self.key_map["R2"]] = (
-                self.joystick.get_axis(self.axis_id["RT"]) > 0
+                self._safe_get_axis(self.axis_id.get("RT"), 0.0) > 0
             )
             key_state[self.key_map["L2"]] = (
-                self.joystick.get_axis(self.axis_id["LT"]) > 0
+                self._safe_get_axis(self.axis_id.get("LT"), 0.0) > 0
             )
             key_state[self.key_map["F1"]] = 0
             key_state[self.key_map["F2"]] = 0
-            key_state[self.key_map["A"]] = self.joystick.get_button(self.button_id["A"])
-            key_state[self.key_map["B"]] = self.joystick.get_button(self.button_id["B"])
-            key_state[self.key_map["X"]] = self.joystick.get_button(self.button_id["X"])
-            key_state[self.key_map["Y"]] = self.joystick.get_button(self.button_id["Y"])
-            key_state[self.key_map["up"]] = self.joystick.get_hat(0)[1] > 0
-            key_state[self.key_map["right"]] = self.joystick.get_hat(0)[0] > 0
-            key_state[self.key_map["down"]] = self.joystick.get_hat(0)[1] < 0
-            key_state[self.key_map["left"]] = self.joystick.get_hat(0)[0] < 0
+            key_state[self.key_map["A"]] = self._safe_get_button(self.button_id.get("A"), 0)
+            key_state[self.key_map["B"]] = self._safe_get_button(self.button_id.get("B"), 0)
+            key_state[self.key_map["X"]] = self._safe_get_button(self.button_id.get("X"), 0)
+            key_state[self.key_map["Y"]] = self._safe_get_button(self.button_id.get("Y"), 0)
+            key_state[self.key_map["up"]] = self._safe_get_hat(0, (0,0))[1] > 0
+            key_state[self.key_map["right"]] = self._safe_get_hat(0, (0,0))[0] > 0
+            key_state[self.key_map["down"]] = self._safe_get_hat(0, (0,0))[1] < 0
+            key_state[self.key_map["left"]] = self._safe_get_hat(0, (0,0))[0] < 0
 
             key_value = 0
             for i in range(16):
@@ -291,6 +291,81 @@ class UnitreeSdk2Bridge:
             self.wireless_controller.ry = -self.joystick.get_axis(self.axis_id["RY"])
 
             self.wireless_controller_puber.Write(self.wireless_controller)
+
+
+    # ========= SAFE PYGAME IO (manual-safe) =========
+
+    def _safe_get_axis(self, idx, default=0.0):
+
+        try:
+
+            if self.joystick is None:
+
+                return default
+
+            na = self.joystick.get_numaxes()
+
+            if idx is None or idx < 0 or idx >= na:
+
+                return default
+
+            return float(self.joystick.get_axis(idx))
+
+        except Exception:
+
+            return default
+
+
+    def _safe_get_button(self, idx, default=0):
+
+        try:
+
+            if self.joystick is None:
+
+                return default
+
+            nb = self.joystick.get_numbuttons()
+
+            if idx is None or idx < 0 or idx >= nb:
+
+                return default
+
+            return int(self.joystick.get_button(idx))
+
+        except Exception:
+
+            return default
+
+
+    def _safe_get_hat(self, idx=0, default=(0,0)):
+
+        try:
+
+            if self.joystick is None:
+
+                return default
+
+            nh = self.joystick.get_numhats()
+
+            if idx is None or idx < 0 or idx >= nh:
+
+                return default
+
+            v = self.joystick.get_hat(idx)
+
+            if not isinstance(v, (tuple, list)) or len(v) != 2:
+
+                return default
+
+            return (int(v[0]), int(v[1]))
+
+        except Exception:
+
+            return default
+
+    # ========= END SAFE PYGAME IO =========
+
+
 
     def SetupJoystick(self, device_id=0, js_type="xbox"):
         pygame.init()

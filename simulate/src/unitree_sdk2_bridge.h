@@ -1,3 +1,5 @@
+#include <cstdint>
+#include <cmath>
 #pragma once
 
 #include <mujoco/mujoco.h>
@@ -158,7 +160,7 @@ public:
     RobotBridge(mjModel *model, mjData *data) : UnitreeSDK2BridgeBase(model, data)
     {
         lowcmd = std::make_shared<LowCmd_t>("rt/lowcmd");
-        lowstate = std::make_unique<LowState_t>();
+        lowstate = std::make_unique<LowState_t>("rt/lowstate");
         lowstate->joystick = joystick;
         highstate = std::make_unique<HighState_t>();
         wireless_controller = std::make_unique<WirelessController_t>();
@@ -223,6 +225,26 @@ public:
             }
             
             lowstate->msg_.tick() = std::round(mj_data_->time / 1e-3);
+            static int __ls_cnt=0; if((++__ls_cnt%1000)==0) std::cout<<"[bridge] lowstate published x"<<__ls_cnt<<"\n";
+
+            // ---- DEBUG: dump wireless_remote[0..15] every 200ms ----
+            static uint64_t __wr_last_ms = 0;
+            uint64_t __wr_now_ms = (uint64_t)std::llround(mj_data_->time * 1000.0);
+            if (__wr_now_ms - __wr_last_ms >= 200) {
+                __wr_last_ms = __wr_now_ms;
+                try {
+                    auto &__wr = lowstate->msg_.wireless_remote();
+                    std::cout << "[wireless_remote] ";
+                    for (int i = 0; i < 16; ++i) {
+                        std::cout << (int)__wr[i] << (i==15 ? "" : " ");
+                    }
+                    std::cout << "\n";
+                } catch (...) {
+                    std::cout << "[wireless_remote] (access failed)\n";
+                }
+            }
+
+
             lowstate->unlockAndPublish();
         }
         // highstate

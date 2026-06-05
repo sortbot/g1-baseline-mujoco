@@ -4,3 +4,6 @@
 **/log/
 **/install/
 simulate/mujoco
+# V9 baseline: exclude historical .bak / .BAD_ snapshots
+*.bak*
+*.BAD_*
