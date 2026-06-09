@@ -1,5 +1,12 @@
 # G1 V9-LD-StandBase baseline · MuJoCo sim2sim runtime
 
+> **V10 active baseline follow-up (2026-06-09):** The active unified dual-chain
+> baseline is `v10-standbase-2026-06-09`; `v9-ld-standbase-2026-06-05` is the rollback
+> baseline. This MuJoCo runtime is unchanged from V9 and has been verified with both
+> the Python LeggedDeploy and C++ `g1_ctrl` V10 chains. This documentation update was
+> committed after the freeze; the published V10 tag remains immutable. V9-specific
+> statements below apply only when replaying the rollback baseline.
+
 This repo is the **MuJoCo sim2sim "假硬件"** part of a 3-repo G1 baseline pinned at tag
 `v9-ld-standbase-2026-06-05`. It hosts the C++ runtime, the G1 29-DoF scene, the elastic
 band / hoist logic, and the joystick handling. It is the **shared layer** that both the
